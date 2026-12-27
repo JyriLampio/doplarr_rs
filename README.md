@@ -36,26 +36,46 @@ Under **OAuth2 → URL Generator**, tick the `bot` and `applications.commands` s
 
 ### 3. Configure and run
 
-Create a `config.toml` (see [Configuration](#configuration) below), then start the bot with Docker Compose:
+Create a `config.toml` (see [Configuration](#configuration) below). In this fork, run
+`docker compose up -d --build` from the repository directory to build the checked-out
+branch locally. The included Compose file uses these settings.
 
 ```yaml
 services:
   doplarr:
-    image: ghcr.io/activexray/doplarr_rs:latest
+    build: .
+    image: doplarr:local
     container_name: doplarr
     restart: unless-stopped
     volumes:
       - ./config.toml:/config.toml:ro
+      - ./config:/config
 ```
 
 Commands register automatically on startup. If they don't appear right away, wait a minute or restart your Discord client.
 
 ## Configuration
 
-Doplarr reads a single `config.toml`. A minimal one looks like this:
+Doplarr reads one `config.toml`. This example enables public download
+notifications for movies and TV shows. Put global settings first, followed
+by the optional `[notifications]` section, then the `[[backends]]` blocks.
 
 ```toml
 discord_token = "YOUR_DISCORD_BOT_TOKEN"
+public_followup = true
+
+[notifications]
+database = "/config/notifications.db"
+# Check download availability every 3 minutes
+interval_seconds = 180
+
+# Optional cleanup. Uncomment the rules you want to enable.
+# Delete completed notifications after 90 days
+# cleanup_after_days = 90
+# Remove entries deleted from HolyArrs
+# remove_deleted = true
+# Run database cleanup once every 24 hours
+# cleanup_interval_seconds = 86400
 
 # Movies via Radarr → /request movie
 [[backends]]
@@ -74,13 +94,48 @@ url = "http://localhost:8989"
 api_key = "your_sonarr_api_key"
 ```
 
-Each `[[backends]]` block adds one `/request <media>` command. Any option you
-leave out (quality profile, root folder, …) is simply asked for in Discord at
-request time.
+Each `media` name creates a `/request <media>` command. Doplarr saves that
+exact name with each request. If you use `/request movie-4k-hdr`, set
+`media = "movie-4k-hdr"`. When renaming a command, keep the old name as
+an alias so pending requests still work, e.g. `media = ["movie-4k-hdr", "movie"]`.
 
-That's all most setups need. For the **full list of options** — plus Seerr, 4K,
-anime, and pointing several commands at one instance — see the annotated
-**[config.example.toml](config.example.toml)**.
+For **HolyArrs**, use the Movies and Shows URLs and their separate keys from
+**Requests from Seerr and Overseerr**. The URLs typically end in `/radarr`
+and `/sonarr`. Doplarr appends `/api/v3`.
+
+You can leave choices such as quality profile and root folder to the requester
+in Discord. See [config.example.toml](config.example.toml) for all options.
+
+### Download notifications
+
+For direct Radarr and Sonarr requests, Doplarr mentions the requester in the
+original channel when the movie or episode 1 of each requested season enters
+the library. **All Seasons** includes future seasons. Messages include the
+overview and poster when available. Seerr and Sportarr requests are excluded.
+
+Give the bot **View Channel**, **Send Messages** and **Embed Links** permissions.
+Omitting `[notifications]` or setting `public_followup = false` pauses checks
+and stops tracking new requests.
+
+| Setting in `[notifications]` | Default | Purpose |
+| --- | --- | --- |
+| `database` | Required | Path to the SQLite file. Keep its directory writable and mounted across updates. |
+| `interval_seconds` | `60` | Time between download checks. The example uses 180 seconds (3 minutes). |
+| `cleanup_after_days` | Off | Remove completed records this many days after the final notification. Pending requests never expire by age. |
+| `remove_deleted` | `false` | Remove pending and completed records when the title leaves the library. Deleting only the media file keeps the request. |
+| `cleanup_interval_seconds` | `86400` | How often to run enabled cleanup rules. The default is once a day. |
+
+Use positive integers for intervals and retention days. Cleanup affects only
+the local database. The first check runs at startup, and the schedule survives
+restarts. Failed library checks skip that backend. A successful empty list
+means the library is empty. Older completed rows without timestamps start
+their retention period on upgrade.
+
+Run one bot instance. Doplarr retries failed notifications and remembers
+successful deliveries. A crash between Discord accepting a message and
+SQLite recording it can cause a repeat. Re-requesting a deleted title
+replaces that user's pending request in the same channel and command.
+Adding seasons to an existing series preserves earlier requests.
 
 > [!TIP]
 > - **No config yet?** Start the bot without one and it writes a starter

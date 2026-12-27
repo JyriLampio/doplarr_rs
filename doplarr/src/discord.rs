@@ -46,7 +46,7 @@ const MAX_TEXT_CONTENT_LENGTH: usize = 4000;
 
 const ACCENT_COLOR: u32 = 0xCE4A28;
 
-fn escape_markdown(s: &str) -> String {
+pub(crate) fn escape_markdown(s: &str) -> String {
     s.replace('\\', "\\\\")
         .replace('*', "\\*")
         .replace('_', "\\_")
@@ -517,10 +517,10 @@ fn build_success_embed(data: &EmbedData) -> Embed {
         image: None,
         kind: "rich".into(),
         provider: None,
-        thumbnail: Some(thumbnail),
+        thumbnail: (!data.poster_url.is_empty()).then_some(thumbnail),
         timestamp: None,
         title: Some(data.title.clone()),
-        url: Some(data.external_url.clone()),
+        url: (!data.external_url.is_empty()).then(|| data.external_url.clone()),
         video: None,
     }
 }
@@ -583,13 +583,14 @@ pub async fn run_interaction(
     discord_http: Arc<HttpClient>,
     backend: Arc<dyn MediaBackend>,
     public_followup: bool,
+    notifications: Option<crate::notifications::Store>,
 ) -> anyhow::Result<()> {
     // Destructure some some of the starting data
     let InteractionStart {
         uuid,
         mut rx,
         query,
-        media: _,
+        media,
         interaction_id,
         application_id,
         token,
@@ -862,10 +863,30 @@ pub async fn run_interaction(
 
     // Perform the actual request
     let success_msg = backend.success_message(&additional_details, &*selection);
-    backend
+    let watch = backend
         .request(additional_details, selection, user_id.get())
         .await?;
     info!("Request completed successfully");
+
+    // Persist before the interaction response. Discord may be unavailable even
+    // though the backend has accepted this request.
+    if let (Some(store), Some(watch)) = (notifications, watch) {
+        let title = match display_info.subtitle {
+            Some(year) => format!("{} ({year})", display_info.title),
+            None => display_info.title,
+        };
+        let request = crate::notifications::Request {
+            media,
+            user: user_id,
+            channel: channel_id,
+            title,
+            embed: success_msg.embed_data.as_ref().map(build_success_embed),
+            watch,
+        };
+        if let Err(e) = store.record(interaction_id.to_string(), request).await {
+            warn!(error = %e, "Request succeeded but could not save download notification");
+        }
+    }
 
     // Update the message with success (using original token since we already responded to button click)
     update_interaction_component(

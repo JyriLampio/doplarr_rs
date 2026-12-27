@@ -1,7 +1,9 @@
 services:
     doplarr:
-        image: ghcr.io/activexray/doplarr_rs:latest
+        build: .
+        image: doplarr:local
         container_name: doplarr
         restart: unless-stopped
         volumes:
             - ./config.toml:/config.toml:ro
+            - ./config:/config

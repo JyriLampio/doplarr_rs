@@ -3,3 +3,4 @@ target/
 .direnv
 config.toml
 result
+notifications.db*

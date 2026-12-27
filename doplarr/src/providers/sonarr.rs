@@ -20,6 +20,14 @@ use sonarr_api::{
 };
 use tracing::{debug, error, info, trace, warn};
 
+fn last_season(seasons: &[SeasonResource]) -> i32 {
+    seasons
+        .iter()
+        .filter_map(|s| s.season_number)
+        .max()
+        .unwrap_or(0)
+}
+
 /// Helper function to log detailed error information from Sonarr API responses
 fn log_api_error<T: std::fmt::Debug>(err: &SonarrApiError<T>, context: &str) {
     match err {
@@ -663,7 +671,7 @@ impl MediaBackend for Sonarr {
         details: Vec<RequestDetails>,
         media: Box<dyn MediaItem>,
         _requester_discord_id: u64,
-    ) -> Result<()> {
+    ) -> Result<Option<Watch>> {
         let selected = SelectedDetails::try_from(details)?;
 
         // Downcast to concrete type
@@ -681,6 +689,12 @@ impl MediaBackend for Sonarr {
         if selected.season_numbers.is_empty() && !selected.all_seasons {
             bail!(UserFacingError("No seasons were selected.".into()));
         }
+
+        let tvdb_id = media.tvdb_id.filter(|id| *id > 0);
+        let newly_added = media.id.is_none();
+        let mut series_id = media.id;
+        let mut requested = selected.season_numbers.clone();
+        let mut future_after = None;
 
         // Existing series in Sonarr (has an ID)
         if let Some(id) = media.id {
@@ -742,6 +756,10 @@ impl MediaBackend for Sonarr {
             let Some(Some(seasons)) = existing_series.seasons.as_mut() else {
                 bail!("Series has no seasons to update");
             };
+            if selected.all_seasons {
+                future_after = Some(last_season(seasons));
+            }
+            requested = to_monitor.clone();
             for n in &to_monitor {
                 match seasons.iter_mut().find(|s| s.season_number == Some(*n)) {
                     Some(season) => season.monitored = Some(true),
@@ -808,6 +826,14 @@ impl MediaBackend for Sonarr {
                     };
                     season.monitored = Some(monitored);
                 }
+                if selected.all_seasons {
+                    requested = seasons
+                        .iter()
+                        .filter(|s| s.monitored == Some(true))
+                        .filter_map(|s| s.season_number)
+                        .collect();
+                    future_after = Some(last_season(seasons));
+                }
             }
 
             media.add_options = Some(Box::new(AddSeriesOptions {
@@ -829,13 +855,20 @@ impl MediaBackend for Sonarr {
 
             trace!("Full media object: {:#?}", media);
 
-            tolerate_response_parse_error(
+            let added = tolerate_response_parse_error(
                 api_v3_series_post(&self.config, Some(media)).await,
                 "Failed to add series to Sonarr",
             )?;
+            series_id = added.and_then(|s| s.id).filter(|id| *id > 0);
         }
 
-        Ok(())
+        Ok(Some(Watch::Series {
+            newly_added,
+            series_id,
+            tvdb_id,
+            seasons: requested,
+            future_after,
+        }))
     }
 
     fn success_message(&self, details: &[RequestDetails], media: &dyn MediaItem) -> SuccessMessage {
@@ -879,9 +912,10 @@ impl MediaBackend for Sonarr {
         let genres: Vec<String> = media.genres.clone().flatten().unwrap_or_default();
         let external_url = media
             .tmdb_id
-            .map(|id| format!("https://www.themoviedb.org/tv/{id}"));
+            .map(|id| format!("https://www.themoviedb.org/tv/{id}"))
+            .unwrap_or_default();
 
-        let embed_data = external_url.map(|external_url| EmbedData {
+        let embed_data = Some(EmbedData {
             title: format!("{title} ({year}){detail_text}"),
             media_type: "TV Series",
             overview: truncate_for_embed(&overview),
@@ -1108,6 +1142,17 @@ mod tests {
             .iter()
             .map(|o| o.description.clone())
             .collect()
+    }
+
+    #[test]
+    fn series_overview_is_available_without_a_tmdb_link() {
+        let sonarr = test_sonarr(false, true);
+        let mut media = series_with_seasons(None, &[(1, true)]);
+        media.overview = Some(Some("Series overview".into()));
+        let success = sonarr.success_message(&[], &media);
+        let embed = success.embed_data.unwrap();
+        assert_eq!(embed.overview, "Series overview");
+        assert!(embed.external_url.is_empty());
     }
 
     #[test]

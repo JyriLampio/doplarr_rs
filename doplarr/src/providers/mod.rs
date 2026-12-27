@@ -178,6 +178,26 @@ pub trait MediaItem: Send + Sync + Debug {
     fn into_any(self: Box<Self>) -> Box<dyn Any>;
 }
 
+/// What a successful request added to the library's monitoring list.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub enum Watch {
+    Movie {
+        tmdb_id: i32,
+        movie_id: Option<i32>,
+    },
+    Series {
+        // Only a new library addition can replace an earlier request.
+        // Adding more seasons to an existing series leaves previous picks intact.
+        #[serde(skip)]
+        newly_added: bool,
+        series_id: Option<i32>,
+        tvdb_id: Option<i32>,
+        seasons: Vec<i32>,
+        /// All Seasons also covers seasons announced after the request.
+        future_after: Option<i32>,
+    },
+}
+
 #[async_trait]
 pub trait MediaBackend: Send + Sync {
     /// Given a search term, return a vector of things that can be converted into Discord's `SelectMenuOption`
@@ -217,7 +237,7 @@ pub trait MediaBackend: Send + Sync {
         details: Vec<RequestDetails>,
         media: Box<dyn MediaItem>,
         requester_discord_id: u64,
-    ) -> Result<()>;
+    ) -> Result<Option<Watch>>;
 
     /// Build the success message including details about what was requested
     fn success_message(&self, details: &[RequestDetails], media: &dyn MediaItem) -> SuccessMessage;
