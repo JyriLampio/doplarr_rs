@@ -275,7 +275,7 @@ impl MediaBackend for Sportarr {
         details: Vec<RequestDetails>,
         media: Box<dyn MediaItem>,
         requester_discord_id: u64,
-    ) -> Result<()> {
+    ) -> Result<Option<Watch>> {
         let media = media
             .into_any()
             .downcast::<SportarrMedia>()
@@ -319,7 +319,7 @@ impl MediaBackend for Sportarr {
             .await
             .map_err(|e| api_error(e, "Failed to add league to Sportarr"))?;
 
-        Ok(())
+        Ok(None)
     }
 
     fn success_message(

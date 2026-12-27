@@ -562,7 +562,7 @@ impl MediaBackend for Seerr {
         details: Vec<RequestDetails>,
         media: Box<dyn MediaItem>,
         requester_discord_id: u64,
-    ) -> Result<()> {
+    ) -> Result<Option<Watch>> {
         let result = media
             .into_any()
             .downcast::<SeerrResult>()
@@ -643,7 +643,7 @@ impl MediaBackend for Seerr {
         }
 
         tolerate_response_parse_error(response, "Seerr request")?;
-        Ok(())
+        Ok(None)
     }
 
     fn success_message(&self, details: &[RequestDetails], media: &dyn MediaItem) -> SuccessMessage {

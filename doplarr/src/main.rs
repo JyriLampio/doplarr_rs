@@ -27,6 +27,7 @@ use twilight_model::application::interaction::{
 pub mod args;
 pub mod config;
 pub mod discord;
+mod notifications;
 pub mod providers;
 
 /// Sanitize error messages for Discord users while keeping full details in logs
@@ -163,6 +164,21 @@ async fn main() -> anyhow::Result<()> {
             .map_err(log_discord_auth_error)
             .context("Failed to read Discord application response")?
             .id
+    };
+
+    let public_followup = config.public_followup.unwrap_or(true);
+    let notifications = match &config.notifications {
+        Some(settings) if public_followup => Some(notifications::start(
+            settings,
+            config.backends.clone(),
+            backend_http,
+            discord_http.clone(),
+        )?),
+        Some(_) => {
+            warn!("Download notifications disabled because public_followup is false");
+            None
+        }
+        None => None,
     };
 
     // Build the list of media types we'll register commands for
@@ -306,7 +322,7 @@ async fn main() -> anyhow::Result<()> {
                             // Clone the HTTP clients so we can spawn the async task
                             let discord_http = Arc::clone(&discord_http);
                             let in_progress = Arc::clone(&in_progress_interactions);
-                            let public_followup = config.public_followup.unwrap_or(true);
+                            let notifications = notifications.clone();
                             let backend = backends
                                 .get(media_kind.as_str())
                                 .expect("This will exist as we've checked earlier")
@@ -323,6 +339,7 @@ async fn main() -> anyhow::Result<()> {
                                     discord_http.clone(),
                                     backend,
                                     public_followup,
+                                    notifications,
                                 ))
                                 .await
                                 {

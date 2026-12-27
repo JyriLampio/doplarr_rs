@@ -1,0 +1,11 @@
+*
+!Cargo.toml
+!Cargo.lock
+!doplarr/
+!radarr_api/
+!sonarr_api/
+!seerr_api/
+!sportarr_api/
+**/target
+**/config.toml
+**/notifications.db*

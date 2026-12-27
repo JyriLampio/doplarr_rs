@@ -31,6 +31,21 @@ log_level = "info"
 # Note: Requires "Send Messages" permission in Discord when enabled
 public_followup = true
 
+# Optional public download notifications for direct Radarr and Sonarr requests.
+# Uncomment the block to enable. Keep the directory writable and persistent.
+# The interval is in seconds (default 60, minimum 1).
+# [notifications]
+# database = "/config/notifications.db"
+# interval_seconds = 60
+#
+# Optional cleanup settings belong in [notifications]. Both actions are off
+# by default. Omit cleanup_after_days to keep completed history indefinitely.
+# cleanup_after_days = 90
+# Remove records for titles removed from the Radarr or Sonarr library.
+# remove_deleted = true
+# Check both rules once per day by default, independently of interval_seconds.
+# cleanup_interval_seconds = 86400
+
 # ==============================================================================
 # BACKENDS
 # ==============================================================================

@@ -8,8 +8,19 @@ use std::fs;
 pub struct Config {
     pub log_level: Option<String>,
     pub public_followup: Option<bool>,
+    pub notifications: Option<Notifications>,
     pub discord_token: String,
     pub backends: Vec<Backend>,
+}
+
+#[derive(Deserialize, Serialize, Debug, PartialEq, Eq)]
+pub struct Notifications {
+    pub database: std::path::PathBuf,
+    pub interval_seconds: Option<std::num::NonZeroU32>,
+    pub cleanup_after_days: Option<std::num::NonZeroU32>,
+    #[serde(default)]
+    pub remove_deleted: bool,
+    pub cleanup_interval_seconds: Option<std::num::NonZeroU32>,
 }
 
 #[derive(Deserialize, Serialize, Debug, PartialEq, Eq, Clone)]
@@ -350,6 +361,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn notifications_use_a_persistent_path_and_positive_interval() {
+        let config = r#"
+            discord_token = "test"
+            backends = []
+            [notifications]
+            database = "/config/notifications.db"
+            interval_seconds = 60
+        "#;
+        let settings = toml::from_str::<Config>(config)
+            .unwrap()
+            .notifications
+            .unwrap();
+        assert_eq!(
+            settings.database,
+            std::path::Path::new("/config/notifications.db")
+        );
+        assert_eq!(settings.interval_seconds.unwrap().get(), 60);
+        assert_eq!(settings.cleanup_after_days, None);
+        assert!(!settings.remove_deleted);
+        assert_eq!(settings.cleanup_interval_seconds, None);
+        assert!(toml::from_str::<Config>(&config.replace("60", "0")).is_err());
+        for field in ["cleanup_after_days", "cleanup_interval_seconds"] {
+            assert!(toml::from_str::<Config>(&format!("{config}\n{field} = 0")).is_err());
+        }
+    }
+
+    #[test]
     fn test_parse_config() {
         let config: Config = toml::from_str(
             r#"
@@ -383,6 +421,7 @@ mod tests {
             }],
             log_level: None,
             public_followup: None,
+            notifications: None,
         };
 
         assert_eq!(config, expected);
@@ -439,6 +478,7 @@ mod tests {
             }],
             log_level: None,
             public_followup: None,
+            notifications: None,
         };
 
         assert_eq!(config, expected);

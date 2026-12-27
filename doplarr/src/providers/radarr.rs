@@ -710,7 +710,7 @@ impl MediaBackend for Radarr {
         details: Vec<RequestDetails>,
         media: Box<dyn MediaItem>,
         _requester_discord_id: u64,
-    ) -> Result<()> {
+    ) -> Result<Option<Watch>> {
         let selected = SelectedDetails::try_from(details)?;
 
         // Downcast to concrete type
@@ -747,13 +747,14 @@ impl MediaBackend for Radarr {
         );
         trace!("Full media object: {:#?}", media);
 
-        // Make the API call
-        tolerate_response_parse_error(
+        let tmdb_id = media.tmdb_id;
+        let added = tolerate_response_parse_error(
             api_v3_movie_post(&self.config, Some(media)).await,
             "Failed to add movie to Radarr",
         )?;
 
-        Ok(())
+        let movie_id = added.and_then(|m| m.id).filter(|id| *id > 0);
+        Ok(tmdb_id.map(|tmdb_id| Watch::Movie { tmdb_id, movie_id }))
     }
 
     fn success_message(
